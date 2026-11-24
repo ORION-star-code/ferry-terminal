@@ -1,0 +1,12 @@
+target/
+.idea/
+.vscode/
+*.iml
+
+**/src/main/resources/application-dev.yml
+.env
+.env.*
+*.pem
+*.key
+*.p12
+*.jks

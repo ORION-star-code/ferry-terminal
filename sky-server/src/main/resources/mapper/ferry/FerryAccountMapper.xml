@@ -1,0 +1,101 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.sky.ferry.mapper.FerryAccountMapper">
+    <sql id="profileFields">id, username, real_name, mobile, identity_no, role, enabled</sql>
+    <sql id="loginFields">
+        <include refid="profileFields" />, password_hash, failed_attempts, locked_until
+    </sql>
+
+    <insert id="insertUser" useGeneratedKeys="true" keyProperty="id">
+        INSERT INTO ferry_user (username, password_hash, real_name, mobile, identity_no, role)
+        VALUES (#{username}, #{passwordHash}, #{realName}, #{mobile}, #{identityNo}, #{role})
+    </insert>
+
+    <select id="lockByUsername" resultType="FerryUser">
+        SELECT <include refid="loginFields" />
+        FROM ferry_user WHERE username = #{username} AND deleted_at IS NULL FOR UPDATE
+    </select>
+
+    <select id="lockById" resultType="FerryUser">
+        SELECT <include refid="loginFields" />
+        FROM ferry_user WHERE id = #{id} AND deleted_at IS NULL FOR UPDATE
+    </select>
+
+    <select id="findProfile" resultType="com.sky.vo.FerryUserVO">
+        SELECT <include refid="profileFields" />
+        FROM ferry_user WHERE id = #{id} AND deleted_at IS NULL
+    </select>
+
+    <select id="pageUsers" resultType="com.sky.vo.FerryUserVO">
+        SELECT <include refid="profileFields" />
+        FROM ferry_user
+        WHERE deleted_at IS NULL
+        <if test="username != null and username != ''">
+            AND LOCATE(#{username}, username) > 0
+        </if>
+        <if test="realName != null and realName != ''">
+            AND LOCATE(#{realName}, real_name) > 0
+        </if>
+        <if test="role != null">
+            AND role = #{role}
+        </if>
+        ORDER BY id DESC
+    </select>
+
+    <update id="updateProfile">
+        UPDATE ferry_user
+        SET real_name = #{realName}, mobile = #{mobile}, identity_no = #{identityNo}
+        WHERE id = #{id}
+    </update>
+
+    <update id="updatePassword">
+        UPDATE ferry_user
+        SET password_hash = #{passwordHash}, failed_attempts = 0, locked_until = NULL
+        WHERE id = #{id}
+    </update>
+
+    <update id="updateLoginFailures">
+        UPDATE ferry_user SET failed_attempts = #{count}, locked_until = #{lockedUntil} WHERE id = #{id}
+    </update>
+
+    <select id="lockEnabledAdmins" resultType="long">
+        SELECT id FROM ferry_user WHERE role = 'ADMIN' AND enabled = 1 AND deleted_at IS NULL
+        ORDER BY id FOR UPDATE
+    </select>
+
+    <select id="hasEnabledAdmin" resultType="boolean">
+        SELECT EXISTS (SELECT 1 FROM ferry_user WHERE role = 'ADMIN' AND enabled = 1 AND deleted_at IS NULL)
+    </select>
+
+    <update id="setEnabled">
+        UPDATE ferry_user SET enabled = #{enabled}, failed_attempts = 0, locked_until = NULL WHERE id = #{id}
+    </update>
+
+    <update id="deleteUser">
+        UPDATE ferry_user SET enabled = 0, deleted_at = CURRENT_TIMESTAMP(6) WHERE id = #{id}
+    </update>
+
+    <insert id="insertSession">
+        INSERT INTO ferry_session (token_hash, user_id, expires_at)
+        VALUES (#{tokenHash}, #{userId}, #{expiresAt})
+    </insert>
+
+    <select id="findSessionUser" resultType="com.sky.vo.FerryUserVO">
+        SELECT u.id, u.username, u.real_name, u.mobile, u.identity_no, u.role, u.enabled
+        FROM ferry_session s JOIN ferry_user u ON u.id = s.user_id
+        WHERE s.token_hash = #{tokenHash} AND s.expires_at > UTC_TIMESTAMP(6)
+          AND u.enabled = 1 AND u.deleted_at IS NULL
+    </select>
+
+    <delete id="deleteSession">
+        DELETE FROM ferry_session WHERE token_hash = #{tokenHash}
+    </delete>
+
+    <delete id="deleteUserSessions">
+        DELETE FROM ferry_session WHERE user_id = #{id}
+    </delete>
+
+    <delete id="deleteExpiredSessions">
+        DELETE FROM ferry_session WHERE user_id = #{id} AND expires_at &lt;= UTC_TIMESTAMP(6)
+    </delete>
+</mapper>

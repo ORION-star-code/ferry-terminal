@@ -1,0 +1,25 @@
+spring:
+  datasource:
+    druid:
+      driver-class-name: com.mysql.cj.jdbc.Driver
+      url: jdbc:mysql://${FERRY_DB_HOST:localhost}:${FERRY_DB_PORT:3306}/${FERRY_DB_NAME:ferry_terminal}?serverTimezone=Asia/Shanghai&characterEncoding=UTF-8&useSSL=false&allowPublicKeyRetrieval=true
+      username: ${FERRY_DB_USER:root}
+      password: ${FERRY_DB_PASSWORD:}
+  mvc:
+    pathmatch:
+      matching-strategy: ant_path_matcher
+  autoconfigure:
+    exclude:
+      - org.springframework.boot.autoconfigure.data.redis.RedisAutoConfiguration
+      - org.springframework.boot.autoconfigure.data.redis.RedisRepositoriesAutoConfiguration
+
+mybatis:
+  mapper-locations: classpath:mapper/ferry/*.xml
+
+ferry:
+  bootstrap:
+    username: ${FERRY_ADMIN_USERNAME:ferry_admin}
+    password: ${FERRY_ADMIN_PASSWORD:}
+    real-name: ${FERRY_ADMIN_NAME:系统管理员}
+    mobile: ${FERRY_ADMIN_MOBILE:13000000000}
+    identity-no: ${FERRY_ADMIN_IDENTITY_NO:000000200001010000}
