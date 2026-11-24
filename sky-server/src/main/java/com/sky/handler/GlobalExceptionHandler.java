@@ -1,55 +1,36 @@
 package com.sky.handler;
 
-import com.sky.constant.MessageConstant;
 import com.sky.exception.BaseException;
+import com.sky.exception.BusinessException;
 import com.sky.result.Result;
-import lombok.extern.slf4j.Slf4j;
+import org.springframework.http.ResponseEntity;
+import org.springframework.http.converter.HttpMessageNotReadableException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
-import org.springframework.http.ResponseEntity;
+import org.springframework.web.bind.ServletRequestBindingException;
+import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException;
 import org.springframework.web.server.ResponseStatusException;
 
-import java.sql.SQLIntegrityConstraintViolationException;
-
-/**
- * 全局异常处理器，处理项目中抛出的业务异常
- */
 @RestControllerAdvice
-@Slf4j
 public class GlobalExceptionHandler {
+    @ExceptionHandler(BusinessException.class)
+    public ResponseEntity<Result<Void>> businessException(BusinessException ex) {
+        return ResponseEntity.status(ex.getStatus()).body(Result.error(ex.getMessage()));
+    }
 
     @ExceptionHandler(ResponseStatusException.class)
     public ResponseEntity<Result<Void>> statusException(ResponseStatusException ex) {
         return ResponseEntity.status(ex.getStatus()).body(Result.error(ex.getReason()));
     }
 
-    /**
-     * 捕获业务异常
-     * @param ex
-     * @return
-     */
-    @ExceptionHandler
-    public Result exceptionHandler(BaseException ex){
-        log.error("异常信息：{}", ex.getMessage());
-        return Result.error(ex.getMessage());
+    @ExceptionHandler(BaseException.class)
+    public ResponseEntity<Result<Void>> businessException(BaseException ex) {
+        return ResponseEntity.badRequest().body(Result.error(ex.getMessage()));
     }
 
-    /**
-     * 处理SQL异常
-     * @param ex
-     * @return
-     */
-    @ExceptionHandler
-    public Result exceptionHandler(SQLIntegrityConstraintViolationException ex){
-        //Duplicate entry 'zhangsan' for key 'employee.idx_username'
-        String message = ex.getMessage();
-        if(message.contains("Duplicate entry")){
-            String[] split = message.split(" ");
-            String username = split[2];
-            String msg = username + MessageConstant.ALREADY_EXISTS;
-            return Result.error(msg);
-        }else{
-            return Result.error(MessageConstant.UNKNOWN_ERROR);
-        }
+    @ExceptionHandler({HttpMessageNotReadableException.class, MethodArgumentTypeMismatchException.class,
+            ServletRequestBindingException.class})
+    public ResponseEntity<Result<Void>> invalidRequest(Exception ex) {
+        return ResponseEntity.badRequest().body(Result.error("请求参数缺失或格式错误"));
     }
 }

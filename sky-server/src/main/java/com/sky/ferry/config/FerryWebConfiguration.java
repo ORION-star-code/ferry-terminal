@@ -10,7 +10,13 @@ import org.springframework.web.servlet.config.annotation.WebMvcConfigurer;
 import springfox.documentation.builders.ApiInfoBuilder;
 import springfox.documentation.builders.RequestHandlerSelectors;
 import springfox.documentation.spi.DocumentationType;
+import springfox.documentation.service.ApiKey;
+import springfox.documentation.service.AuthorizationScope;
+import springfox.documentation.service.SecurityReference;
+import springfox.documentation.spi.service.contexts.SecurityContext;
 import springfox.documentation.spring.web.plugins.Docket;
+
+import java.util.Collections;
 
 @Configuration
 @MapperScan("com.sky.ferry.mapper")
@@ -28,7 +34,14 @@ public class FerryWebConfiguration implements WebMvcConfigurer {
     @Bean
     public Docket ferryDocket() {
         return new Docket(DocumentationType.SWAGGER_2)
-                .apiInfo(new ApiInfoBuilder().title("轮渡码头管理接口").version("1.0").build())
+                .apiInfo(new ApiInfoBuilder().title("轮渡码头管理接口").version("1.0")
+                        .description("先登录，再在 Knife4j 全局认证中填入 Bearer <token>。").build())
+                .securitySchemes(Collections.singletonList(new ApiKey("BearerAuth", "Authorization", "header")))
+                .securityContexts(Collections.singletonList(SecurityContext.builder()
+                        .securityReferences(Collections.singletonList(new SecurityReference("BearerAuth", new AuthorizationScope[0])))
+                        .operationSelector(operation -> !"/api/auth/login".equals(operation.requestMappingPattern())
+                                && !"/api/auth/register".equals(operation.requestMappingPattern()))
+                        .build()))
                 .select()
                 .apis(RequestHandlerSelectors.basePackage("com.sky.ferry.controller"))
                 .build();

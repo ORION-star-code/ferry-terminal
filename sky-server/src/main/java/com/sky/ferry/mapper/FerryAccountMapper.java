@@ -1,6 +1,5 @@
 package com.sky.ferry.mapper;
 
-import com.github.pagehelper.Page;
 import com.sky.dto.FerryUserPageDTO;
 import com.sky.entity.FerryUser;
 import com.sky.vo.FerryUserVO;
@@ -18,7 +17,9 @@ public interface FerryAccountMapper {
 
     FerryUserVO findProfile(@Param("id") long id);
 
-    Page<FerryUserVO> pageUsers(FerryUserPageDTO query);
+    List<FerryUserVO> pageUsers(@Param("query") FerryUserPageDTO query, @Param("offset") long offset);
+
+    long countUsers(@Param("query") FerryUserPageDTO query);
 
     void updateProfile(FerryUser user);
 

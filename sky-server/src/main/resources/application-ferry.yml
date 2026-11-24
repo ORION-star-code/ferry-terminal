@@ -17,6 +17,13 @@ mybatis:
   mapper-locations: classpath:mapper/ferry/*.xml
 
 ferry:
+  jwt:
+    secret: ${FERRY_JWT_SECRET:}
+  redis:
+    enabled: ${FERRY_REDIS_ENABLED:false}
+    host: ${FERRY_REDIS_HOST:localhost}
+    port: ${FERRY_REDIS_PORT:6379}
+    password: ${FERRY_REDIS_PASSWORD:}
   bootstrap:
     username: ${FERRY_ADMIN_USERNAME:ferry_admin}
     password: ${FERRY_ADMIN_PASSWORD:}

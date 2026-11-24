@@ -1,7 +1,5 @@
 package com.sky.ferry.service.impl;
 
-import com.github.pagehelper.Page;
-import com.github.pagehelper.PageHelper;
 import com.sky.dto.FerryLoginDTO;
 import com.sky.dto.FerryPasswordDTO;
 import com.sky.dto.FerryProfileUpdateDTO;
@@ -12,7 +10,8 @@ import com.sky.dto.FerryUserUpdateDTO;
 import com.sky.entity.FerryUser;
 import com.sky.enumeration.FerryRole;
 import com.sky.ferry.mapper.FerryAccountMapper;
-import com.sky.ferry.security.FerryCredentials;
+import com.sky.ferry.security.FerryTokens;
+import com.sky.utils.CredentialUtil;
 import com.sky.ferry.service.FerryAccountService;
 import com.sky.result.PageResult;
 import com.sky.vo.FerryLoginVO;
@@ -40,6 +39,7 @@ public class FerryAccountServiceImpl implements FerryAccountService {
     private static final Duration REMEMBERED_SESSION_TTL = Duration.ofDays(7);
 
     private final FerryAccountMapper accounts;
+    private final FerryTokens tokens;
 
     @Override
     public long register(FerryRegistrationDTO input) {
@@ -102,7 +102,7 @@ public class FerryAccountServiceImpl implements FerryAccountService {
         if (lockedUntil != null && lockedUntil.isAfter(now)) {
             throw loginLocked();
         }
-        if (!FerryCredentials.matchesPassword(input.getPassword(), user.getPasswordHash())) {
+        if (!CredentialUtil.matchesPassword(input.getPassword(), user.getPasswordHash())) {
             int failures = lockedUntil == null ? user.getFailedAttempts() + 1 : 1;
             boolean locked = failures >= MAX_LOGIN_FAILURES;
             accounts.updateLoginFailures(user.getId(), failures, locked ? now.plusMinutes(LOCK_MINUTES) : null);
@@ -113,10 +113,10 @@ public class FerryAccountServiceImpl implements FerryAccountService {
             accounts.updateLoginFailures(user.getId(), 0, null);
         }
         accounts.deleteExpiredSessions(user.getId());
-        String token = FerryCredentials.newToken();
         Duration ttl = input.isRememberMe() ? REMEMBERED_SESSION_TTL : SESSION_TTL;
-        Instant expiresAt = Instant.now().plus(ttl);
-        accounts.insertSession(FerryCredentials.hashToken(token), user.getId(),
+        Instant expiresAt = Instant.ofEpochSecond(Instant.now().plus(ttl).getEpochSecond());
+        String token = tokens.issue(user.getId(), expiresAt);
+        accounts.insertSession(CredentialUtil.hashToken(token), user.getId(),
                 LocalDateTime.ofInstant(expiresAt, ZoneOffset.UTC));
         return new FerryLoginVO(user.getId(), user.getUsername(), user.getRealName(), user.getRole(),
                 user.getRole().getLandingPath(), token, expiresAt);
@@ -132,13 +132,12 @@ public class FerryAccountServiceImpl implements FerryAccountService {
     }
 
     @Override
-    public PageResult page(FerryUserPageDTO query) {
+    public PageResult<FerryUserVO> page(FerryUserPageDTO query) {
         if (query.getPage() < 1 || query.getPageSize() < 1 || query.getPageSize() > 100) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "页码须大于 0，且每页条数为 1 至 100");
         }
-        PageHelper.startPage(query.getPage(), query.getPageSize());
-        Page<FerryUserVO> page = accounts.pageUsers(query);
-        return new PageResult(page.getTotal(), page.getResult());
+        long offset = ((long) query.getPage() - 1) * query.getPageSize();
+        return new PageResult<>(accounts.countUsers(query), accounts.pageUsers(query, offset));
     }
 
     @Override
@@ -171,7 +170,7 @@ public class FerryAccountServiceImpl implements FerryAccountService {
     @Transactional
     public void changePassword(long id, FerryPasswordDTO input) {
         FerryUser user = lockUser(id);
-        if (!FerryCredentials.matchesPassword(input.getCurrentPassword(), user.getPasswordHash())) {
+        if (!CredentialUtil.matchesPassword(input.getCurrentPassword(), user.getPasswordHash())) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "原密码错误");
         }
         savePassword(id, input.getNewPassword());
@@ -261,7 +260,7 @@ public class FerryAccountServiceImpl implements FerryAccountService {
         if (password == null || password.trim().isEmpty() || password.length() < 8 || password.length() > 128) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "密码须为 8 至 128 个字符");
         }
-        return FerryCredentials.hashPassword(password);
+        return CredentialUtil.hashPassword(password);
     }
 
     private static ResponseStatusException invalidCredentials() {

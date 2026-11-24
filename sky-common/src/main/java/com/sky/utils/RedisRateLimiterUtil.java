@@ -6,22 +6,25 @@ import org.springframework.data.redis.core.script.DefaultRedisScript;
 import org.springframework.stereotype.Component;
 
 import javax.annotation.PostConstruct;
-import javax.annotation.Resource;
+import org.springframework.beans.factory.annotation.Qualifier;
 import java.util.Collections;
 import java.util.List;
 
 /**
  * Redis + Lua 脚本实现分布式限流工具类
- * 使用令牌桶算法
+ * 使用固定时间窗口计数
  */
 @Component
 @Slf4j
 public class RedisRateLimiterUtil {
 
-    @Resource
-    private RedisTemplate<String, Object> redisTemplate;
+    private final RedisTemplate<String, ?> redisTemplate;
 
     private DefaultRedisScript<Long> rateLimiterScript;
+
+    public RedisRateLimiterUtil(@Qualifier("redisTemplate") RedisTemplate<String, ?> redisTemplate) {
+        this.redisTemplate = redisTemplate;
+    }
 
     /**
      * 初始化 Lua 脚本

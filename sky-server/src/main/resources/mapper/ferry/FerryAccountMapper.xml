@@ -26,20 +26,27 @@
         FROM ferry_user WHERE id = #{id} AND deleted_at IS NULL
     </select>
 
-    <select id="pageUsers" resultType="com.sky.vo.FerryUserVO">
-        SELECT <include refid="profileFields" />
+    <sql id="userFilters">
         FROM ferry_user
         WHERE deleted_at IS NULL
-        <if test="username != null and username != ''">
-            AND LOCATE(#{username}, username) > 0
+        <if test="query.username != null and query.username != ''">
+            AND LOCATE(#{query.username}, username) > 0
         </if>
-        <if test="realName != null and realName != ''">
-            AND LOCATE(#{realName}, real_name) > 0
+        <if test="query.realName != null and query.realName != ''">
+            AND LOCATE(#{query.realName}, real_name) > 0
         </if>
-        <if test="role != null">
-            AND role = #{role}
+        <if test="query.role != null">
+            AND role = #{query.role}
         </if>
-        ORDER BY id DESC
+    </sql>
+
+    <select id="countUsers" resultType="long">
+        SELECT COUNT(*) <include refid="userFilters" />
+    </select>
+
+    <select id="pageUsers" resultType="com.sky.vo.FerryUserVO">
+        SELECT <include refid="profileFields" /> <include refid="userFilters" />
+        ORDER BY id DESC LIMIT #{query.pageSize} OFFSET #{offset}
     </select>
 
     <update id="updateProfile">

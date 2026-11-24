@@ -22,7 +22,7 @@ public interface FerryAccountService {
 
     FerryUserVO profile(long id);
 
-    PageResult page(FerryUserPageDTO query);
+    PageResult<FerryUserVO> page(FerryUserPageDTO query);
 
     void updateSelf(long id, FerryProfileUpdateDTO input);
 

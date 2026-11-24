@@ -31,7 +31,7 @@ public class FerryUserAdminController {
     private final FerryAccountService accounts;
 
     @GetMapping
-    public Result<PageResult> page(FerryUserPageDTO query) {
+    public Result<PageResult<FerryUserVO>> page(FerryUserPageDTO query) {
         return Result.success(accounts.page(query));
     }
 

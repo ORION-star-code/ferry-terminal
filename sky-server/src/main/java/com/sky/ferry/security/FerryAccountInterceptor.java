@@ -2,6 +2,7 @@ package com.sky.ferry.security;
 
 import com.sky.context.BaseContext;
 import com.sky.ferry.mapper.FerryAccountMapper;
+import com.sky.utils.CredentialUtil;
 import com.sky.vo.FerryUserVO;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpStatus;
@@ -18,9 +19,11 @@ import java.util.Arrays;
 @RequiredArgsConstructor
 public class FerryAccountInterceptor implements HandlerInterceptor {
     public static final String SESSION_TOKEN_HASH = "ferry.sessionTokenHash";
+    public static final String SESSION_ROLE = "ferry.sessionRole";
     private static final String BEARER_PREFIX = "Bearer ";
 
     private final FerryAccountMapper accounts;
+    private final FerryTokens tokens;
 
     @Override
     public boolean preHandle(HttpServletRequest request, HttpServletResponse response, Object handler) {
@@ -32,12 +35,17 @@ public class FerryAccountInterceptor implements HandlerInterceptor {
             throw unauthorized();
         }
         String token = authorization.substring(BEARER_PREFIX.length());
+        Long subject = null;
         if (!token.matches("[A-Za-z0-9_-]{43}")) {
-            throw unauthorized();
+            try {
+                subject = tokens.subject(token);
+            } catch (io.jsonwebtoken.JwtException | IllegalArgumentException ex) {
+                throw unauthorized();
+            }
         }
-        String tokenHash = FerryCredentials.hashToken(token);
+        String tokenHash = CredentialUtil.hashToken(token);
         FerryUserVO user = accounts.findSessionUser(tokenHash);
-        if (user == null) {
+        if (user == null || (subject != null && !subject.equals(user.getId()))) {
             throw unauthorized();
         }
 
@@ -49,6 +57,7 @@ public class FerryAccountInterceptor implements HandlerInterceptor {
         }
 
         request.setAttribute(SESSION_TOKEN_HASH, tokenHash);
+        request.setAttribute(SESSION_ROLE, user.getRole());
         BaseContext.setCurrentId(user.getId());
         return true;
     }
