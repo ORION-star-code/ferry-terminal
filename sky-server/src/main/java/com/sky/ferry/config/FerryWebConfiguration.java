@@ -16,19 +16,23 @@ import springfox.documentation.service.SecurityReference;
 import springfox.documentation.spi.service.contexts.SecurityContext;
 import springfox.documentation.spring.web.plugins.Docket;
 
+import java.util.Arrays;
 import java.util.Collections;
+import java.util.List;
 
 @Configuration
 @MapperScan("com.sky.ferry.mapper")
 @RequiredArgsConstructor
 public class FerryWebConfiguration implements WebMvcConfigurer {
+    static final String TICKET_NOTICE_LOOKUP = "/api/notices/ticket-lookup";
+    private static final List<String> PUBLIC_PATHS = Arrays.asList("/api/auth/login", "/api/auth/register", TICKET_NOTICE_LOOKUP);
     private final FerryAccountInterceptor accountInterceptor;
 
     @Override
     public void addInterceptors(InterceptorRegistry registry) {
         registry.addInterceptor(accountInterceptor)
                 .addPathPatterns("/api/**")
-                .excludePathPatterns("/api/auth/login", "/api/auth/register");
+                .excludePathPatterns(PUBLIC_PATHS);
     }
 
     @Bean
@@ -39,8 +43,7 @@ public class FerryWebConfiguration implements WebMvcConfigurer {
                 .securitySchemes(Collections.singletonList(new ApiKey("BearerAuth", "Authorization", "header")))
                 .securityContexts(Collections.singletonList(SecurityContext.builder()
                         .securityReferences(Collections.singletonList(new SecurityReference("BearerAuth", new AuthorizationScope[0])))
-                        .operationSelector(operation -> !"/api/auth/login".equals(operation.requestMappingPattern())
-                                && !"/api/auth/register".equals(operation.requestMappingPattern()))
+                        .operationSelector(operation -> !PUBLIC_PATHS.contains(operation.requestMappingPattern()))
                         .build()))
                 .select()
                 .apis(RequestHandlerSelectors.basePackage("com.sky.ferry.controller"))

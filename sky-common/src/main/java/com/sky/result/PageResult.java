@@ -1,5 +1,6 @@
 package com.sky.result;
 
+import io.swagger.annotations.ApiModelProperty;
 import lombok.AllArgsConstructor;
 import lombok.Data;
 import lombok.NoArgsConstructor;
@@ -15,8 +16,10 @@ import java.util.List;
 @NoArgsConstructor
 public class PageResult<T> implements Serializable {
 
-    private long total; //总记录数
+    @ApiModelProperty("总记录数")
+    private long total;
 
-    private List<T> records; //当前页数据集合
+    @ApiModelProperty("当前页的记录列表")
+    private List<T> records;
 
 }

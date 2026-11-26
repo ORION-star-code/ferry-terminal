@@ -218,6 +218,11 @@ public class FerryAccountServiceImpl implements FerryAccountService {
         accounts.deleteSession(tokenHash);
     }
 
+    @Override
+    public FerryUserVO findSessionUser(String tokenHash) {
+        return accounts.findSessionUser(tokenHash);
+    }
+
     private FerryUser lockUser(long id) {
         FerryUser user = accounts.lockById(id);
         if (user == null) {

@@ -1,0 +1,304 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.sky.ferry.mapper.FerryBookingMapper">
+    <sql id="orderScope">
+        <choose>
+            <when test="role == 'ADMIN'">1=1</when>
+            <when test="role == 'CLERK'">o.seller_id=#{actor}</when>
+            <otherwise>o.buyer_id=#{actor}</otherwise>
+        </choose>
+    </sql>
+
+    <sql id="orderFields">
+        o.*, s.sailing_no, s.departure_at, s.arrival_at, r.name AS route_name,
+        r.origin_port, r.destination_port, v.name AS vessel_name
+    </sql>
+
+    <sql id="orderWithSailing">
+        FROM booking_order o
+        JOIN sailing s ON s.id = o.sailing_id
+        JOIN ferry_route r ON r.id = s.route_id
+        JOIN vessel v ON v.id = s.vessel_id
+    </sql>
+
+    <update id="releaseUnassignedHolds">
+        UPDATE sailing_seat SET status='AVAILABLE',held_by=NULL,expires_at=NULL
+        WHERE sailing_id=#{id} AND order_id IS NULL AND held_by=#{actor}
+    </update>
+
+    <update id="holdSeats">
+        UPDATE sailing_seat SET status='HELD',held_by=#{actor},expires_at=#{deadline}
+        WHERE sailing_id=#{id} AND id IN
+        <foreach collection="seats" item="item" open="(" separator="," close=")">
+            #{item}
+        </foreach>
+    </update>
+
+    <update id="assignSeatsToOrder">
+        UPDATE sailing_seat SET status='HELD',held_by=#{actor},expires_at=#{deadline},order_id=#{order}
+        WHERE id IN
+        <foreach collection="seats" item="item" open="(" separator="," close=")">
+            #{item}
+        </foreach>
+    </update>
+
+    <sql id="orderFilters">
+        <include refid="orderWithSailing" />
+        WHERE <include refid="orderScope" />
+        AND (#{status} IS NULL OR o.status = #{status})
+        AND (#{sailing} IS NULL OR o.sailing_id = #{sailing})
+        AND (#{date} IS NULL OR (o.created_at &gt;= #{date} AND o.created_at &lt; DATE_ADD(#{date}, INTERVAL 1 DAY)))
+        AND (#{passenger} IS NULL OR EXISTS (
+            SELECT 1 FROM ticket t
+            WHERE t.order_id = o.id AND LOCATE(#{passenger}, t.passenger_name) &gt; 0
+        ))
+    </sql>
+
+    <select id="countOrders" resultType="long">
+        SELECT COUNT(*)
+        <include refid="orderFilters" />
+    </select>
+
+    <select id="pageOrders" resultType="com.sky.ferry.mapper.FerryRow">
+        SELECT <include refid="orderFields" />
+        <include refid="orderFilters" />
+        ORDER BY o.created_at DESC,o.id DESC LIMIT #{size} OFFSET #{offset}
+    </select>
+
+    <select id="findOrderDetail" resultType="com.sky.ferry.mapper.FerryRow">
+        SELECT <include refid="orderFields" />
+        <include refid="orderWithSailing" />
+        WHERE o.id=#{id} AND
+        <include refid="orderScope" />
+    </select>
+
+    <select id="listOrderTickets" resultType="com.sky.ferry.mapper.FerryRow">
+        SELECT t.id, t.ticket_no, t.status, t.sailing_seat_id, t.passenger_name, t.identity_no, t.mobile,
+               t.fare, vs.seat_no, refund.refund_amount, refund.fee, refund.reason AS refund_reason, refund.refunded_at,
+               <include refid="com.sky.ferry.mapper.FerryCheckInMapper.travelStatus" /> AS travel_status,
+               c.checked_at
+        FROM ticket t
+        JOIN sailing s ON s.id=t.sailing_id
+        JOIN sailing_seat ss ON ss.id=t.sailing_seat_id
+        JOIN vessel_seat vs ON vs.id=ss.vessel_seat_id
+        LEFT JOIN ticket_refund refund ON refund.ticket_id=t.id
+        LEFT JOIN ticket_checkin c ON c.ticket_id=t.id
+        WHERE t.order_id=#{id}
+        ORDER BY t.id
+    </select>
+
+    <select id="lockPayableSeatIds" resultType="long" useCache="false" flushCache="true">
+        SELECT id
+        FROM sailing_seat
+        WHERE order_id=#{order} AND status='HELD' AND expires_at&gt;#{now}
+        ORDER BY id FOR UPDATE
+    </select>
+
+    <select id="countPendingTickets" resultType="long">
+        SELECT COUNT(*)
+        FROM ticket
+        WHERE order_id=#{order} AND status='PENDING'
+    </select>
+
+    <update id="markOrderPaid">
+        UPDATE booking_order SET status='PAID',paid_at=#{now}
+        WHERE id=#{order}
+    </update>
+
+    <update id="markTicketsPaid">
+        UPDATE ticket SET status='PAID'
+        WHERE order_id=#{order} AND status='PENDING'
+    </update>
+
+    <insert id="insertTicketChange">
+        INSERT INTO ticket_change(old_ticket_id, new_ticket_id, operator_id, fare_difference, changed_at)
+        VALUES (#{oldTicketId}, #{newTicketId}, #{actor}, #{difference}, #{now})
+    </insert>
+
+    <update id="markTicketsExchanged">
+        UPDATE ticket SET status='EXCHANGED'
+        WHERE order_id=#{id}
+    </update>
+
+    <update id="markOrderExchanged">
+        UPDATE booking_order SET status='EXCHANGED'
+        WHERE id=#{id}
+    </update>
+
+    <select id="lockRefundableSailingOrders" resultType="com.sky.ferry.mapper.FerryRow" useCache="false" flushCache="true">
+        SELECT *
+        FROM booking_order
+        WHERE sailing_id=#{id} AND status IN ('PAID','CHECKED_IN')
+        ORDER BY id FOR UPDATE
+    </select>
+
+    <insert id="insertNotice">
+        INSERT INTO user_notice(user_id,order_id,message,created_at) VALUES (#{user},#{order},#{message},#{now})
+    </insert>
+
+    <sql id="NoticesFilter">
+        FROM user_notice
+        WHERE user_id=#{user}
+    </sql>
+
+    <select id="countNotices" resultType="long">
+        SELECT COUNT(*)
+        <include refid="NoticesFilter" />
+    </select>
+
+    <select id="pageNotices" resultType="com.sky.ferry.mapper.FerryRow">
+        SELECT id,order_id,message,created_at,read_at
+        <include refid="NoticesFilter" />
+        ORDER BY created_at DESC,id DESC LIMIT #{size} OFFSET #{offset}
+    </select>
+
+    <update id="markNoticeRead">
+        UPDATE user_notice SET read_at=COALESCE(read_at,#{now})
+        WHERE id=#{id} AND user_id=#{user}
+    </update>
+
+    <select id="countOwnedNotice" resultType="long">
+        SELECT COUNT(*)
+        FROM user_notice
+        WHERE id=#{id} AND user_id=#{user}
+    </select>
+
+    <select id="findTicketCancellationNotice" resultType="com.sky.ferry.mapper.FerryRow">
+        SELECT s.sailing_no, CONCAT('班次 ', s.sailing_no, ' 已取消，该船票已全额退款') AS message,
+               r.refund_amount, r.refunded_at
+        FROM ticket t
+        JOIN sailing s ON s.id=t.sailing_id
+        JOIN ticket_refund r ON r.ticket_id=t.id
+        WHERE t.ticket_no=#{ticketNo} AND t.identity_no=#{identityNo}
+            AND r.refund_type='SAILING_CANCELLED' AND s.status='CANCELLED'
+    </select>
+
+    <update id="finalizeSailingOrders">
+        UPDATE booking_order o
+        SET o.status=CASE WHEN EXISTS (
+            SELECT 1 FROM ticket t
+            LEFT JOIN ticket_checkin c ON c.ticket_id=t.id
+            WHERE t.order_id=o.id AND c.id IS NULL
+        ) THEN 'INCOMPLETE_TRAVEL' ELSE 'COMPLETED' END
+        WHERE o.sailing_id=#{id} AND o.status IN ('PAID','CHECKED_IN') AND o.paid_at IS NOT NULL
+            AND EXISTS (SELECT 1 FROM ticket t WHERE t.order_id=o.id)
+    </update>
+
+    <update id="completeCheckedTickets">
+        UPDATE ticket SET status='COMPLETED'
+        WHERE sailing_id=#{id} AND status='CHECKED_IN'
+    </update>
+
+    <select id="lockExpiredOrderIds" resultType="long" useCache="false" flushCache="true">
+        SELECT id
+        FROM booking_order
+        WHERE sailing_id=#{id} AND status='PENDING' AND (#{close}=1 OR payment_deadline&lt;=#{now})
+        ORDER BY id FOR UPDATE
+    </select>
+
+    <update id="expireUnassignedHolds">
+        UPDATE sailing_seat SET status='AVAILABLE',held_by=NULL,expires_at=NULL
+        WHERE sailing_id=#{id} AND status='HELD' AND order_id IS NULL AND (#{close}=1 OR expires_at&lt;=#{now})
+    </update>
+
+    <update id="cancelPendingTickets">
+        UPDATE ticket SET status='CANCELLED'
+        WHERE order_id IN
+        <foreach collection="orders" item="item" open="(" separator="," close=")">
+            #{item}
+        </foreach> AND status='PENDING'
+    </update>
+
+    <update id="cancelPendingOrders">
+        UPDATE booking_order SET status='CANCELLED'
+        WHERE id IN
+        <foreach collection="orders" item="item" open="(" separator="," close=")">
+            #{item}
+        </foreach> AND status='PENDING'
+    </update>
+
+    <insert id="insertTicketRefund">
+        INSERT INTO ticket_refund(ticket_id,operator_id,reason,refund_amount,fee,refund_type,refunded_at)
+        VALUES (#{ticket},#{actor},#{reason},#{refund},#{fee},#{type},#{now})
+    </insert>
+
+    <update id="markTicketsRefunded">
+        UPDATE ticket SET status='REFUNDED'
+        WHERE order_id=#{order}
+    </update>
+
+    <update id="markOrderRefunded">
+        UPDATE booking_order SET status='REFUNDED'
+        WHERE id=#{order}
+    </update>
+
+    <update id="releaseOrderSeats">
+        UPDATE sailing_seat SET status='AVAILABLE',held_by=NULL,expires_at=NULL,order_id=NULL
+        WHERE order_id IN
+        <foreach collection="orders" item="item" open="(" separator="," close=")">
+            #{item}
+        </foreach>
+    </update>
+
+    <select id="lockOrderTickets" resultType="com.sky.ferry.mapper.FerryRow" useCache="false" flushCache="true">
+        SELECT *
+        FROM ticket
+        WHERE order_id=#{id}
+        ORDER BY id FOR UPDATE
+    </select>
+
+    <select id="findOrderSailing" resultType="com.sky.ferry.mapper.FerryRow">
+        SELECT o.sailing_id
+        FROM booking_order o
+        WHERE o.id=#{id} AND
+        <include refid="orderScope" />
+    </select>
+
+    <select id="lockOwnedOrder" resultType="com.sky.ferry.mapper.FerryRow" useCache="false" flushCache="true">
+        SELECT o.*
+        FROM booking_order o
+        WHERE o.id=#{id} AND
+        <include refid="orderScope" />
+        FOR UPDATE
+    </select>
+
+    <insert id="insertOrder" useGeneratedKeys="true" keyProperty="key.id" keyColumn="id">
+        INSERT INTO booking_order(order_no,sailing_id,buyer_id,seller_id,status,total_amount,created_at,payment_deadline,paid_at) VALUES (#{number},#{sailing},#{buyer},#{seller},#{status},#{total},#{now},#{deadline},#{paid})
+    </insert>
+
+    <insert id="insertTicket" useGeneratedKeys="true" keyProperty="key.id" keyColumn="id">
+        INSERT INTO ticket(ticket_no,order_id,sailing_id,sailing_seat_id,passenger_name,identity_no,mobile,fare,status) VALUES (#{number},#{order},#{sailing},#{seat},#{name},#{identity},#{mobile},#{fare},#{status})
+    </insert>
+
+    <update id="markSeatsSold">
+        UPDATE sailing_seat SET status='SOLD',held_by=NULL,expires_at=NULL,order_id=#{order}
+        WHERE id IN
+        <foreach collection="seats" item="item" open="(" separator="," close=")">
+            #{item}
+        </foreach>
+    </update>
+
+    <select id="lockSelectedSeats" resultType="com.sky.ferry.mapper.FerryRow" useCache="false" flushCache="true">
+        SELECT id,status,held_by,order_id
+        FROM sailing_seat
+        WHERE sailing_id=#{sailing} AND id IN
+        <foreach collection="seats" item="item" open="(" separator="," close=")">
+            #{item}
+        </foreach>
+        ORDER BY id FOR UPDATE
+    </select>
+
+    <select id="findBookingPolicy" resultType="com.sky.ferry.mapper.FerryRow">
+        SELECT *
+        FROM booking_policy
+        WHERE id=1
+    </select>
+
+    <update id="markOrderCheckedIn">
+        UPDATE booking_order o
+        JOIN ticket t ON t.order_id=o.id SET o.status='CHECKED_IN'
+        WHERE t.id=#{id} AND o.status='PAID' AND NOT EXISTS (SELECT 1
+        FROM ticket pending
+        WHERE pending.order_id=o.id AND pending.status='PAID')
+    </update>
+</mapper>

@@ -1,5 +1,6 @@
 package com.sky.result;
 
+import io.swagger.annotations.ApiModelProperty;
 import lombok.Data;
 
 import java.io.Serializable;
@@ -11,9 +12,12 @@ import java.io.Serializable;
 @Data
 public class Result<T> implements Serializable {
 
-    private Integer code; //编码：1成功，0和其它数字为失败
-    private String msg; //错误信息
-    private T data; //数据
+    @ApiModelProperty("业务状态码，1 表示成功，0 表示失败")
+    private Integer code;
+    @ApiModelProperty("失败原因")
+    private String msg;
+    @ApiModelProperty("响应数据")
+    private T data;
 
     public static <T> Result<T> success() {
         Result<T> result = new Result<T>();

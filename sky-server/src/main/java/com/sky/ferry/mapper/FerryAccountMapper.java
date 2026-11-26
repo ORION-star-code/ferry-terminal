@@ -3,11 +3,13 @@ package com.sky.ferry.mapper;
 import com.sky.dto.FerryUserPageDTO;
 import com.sky.entity.FerryUser;
 import com.sky.vo.FerryUserVO;
+import org.apache.ibatis.annotations.Mapper;
 import org.apache.ibatis.annotations.Param;
 
 import java.time.LocalDateTime;
 import java.util.List;
 
+@Mapper
 public interface FerryAccountMapper {
     void insertUser(FerryUser user);
 
@@ -18,6 +20,8 @@ public interface FerryAccountMapper {
     FerryUserVO findProfile(@Param("id") long id);
 
     List<FerryUserVO> pageUsers(@Param("query") FerryUserPageDTO query, @Param("offset") long offset);
+
+    long countEligiblePassenger(@Param("id") long id);
 
     long countUsers(@Param("query") FerryUserPageDTO query);
 

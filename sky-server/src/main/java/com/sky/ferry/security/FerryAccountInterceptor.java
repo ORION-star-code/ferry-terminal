@@ -1,7 +1,7 @@
 package com.sky.ferry.security;
 
 import com.sky.context.BaseContext;
-import com.sky.ferry.mapper.FerryAccountMapper;
+import com.sky.ferry.service.FerryAccountService;
 import com.sky.utils.CredentialUtil;
 import com.sky.vo.FerryUserVO;
 import lombok.RequiredArgsConstructor;
@@ -22,7 +22,7 @@ public class FerryAccountInterceptor implements HandlerInterceptor {
     public static final String SESSION_ROLE = "ferry.sessionRole";
     private static final String BEARER_PREFIX = "Bearer ";
 
-    private final FerryAccountMapper accounts;
+    private final FerryAccountService accounts;
     private final FerryTokens tokens;
 
     @Override

@@ -37,4 +37,6 @@ public interface FerryAccountService {
     void deleteUser(long id);
 
     void logout(String tokenHash);
+
+    FerryUserVO findSessionUser(String tokenHash);
 }

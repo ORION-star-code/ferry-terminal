@@ -1,0 +1,187 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.sky.ferry.mapper.FerryReportMapper">
+    <sql id="cashFields">
+        COUNT(CASE WHEN f.event_type='SALE' THEN 1 END) AS sold_count,
+        COUNT(CASE WHEN f.event_type='REFUND' THEN 1 END) AS refund_count,
+        COALESCE(SUM(CASE WHEN f.event_type='SALE' THEN f.amount ELSE 0 END),0) AS sale_amount,
+        COALESCE(SUM(CASE WHEN f.event_type='REFUND' THEN -f.amount ELSE 0 END),0) AS refund_amount,
+        COALESCE(SUM(CASE WHEN f.event_type='CHANGE' THEN f.amount ELSE 0 END),0) AS change_amount,
+        COALESCE(SUM(f.amount),0) AS net_income,
+        COALESCE(SUM(CASE WHEN f.event_type='SALE' OR (f.event_type='CHANGE' AND f.amount&gt;0)
+            THEN f.amount ELSE 0 END),0) AS gross_income
+    </sql>
+
+    <sql id="cashFrom">
+        FROM v_ticket_cashflow f
+        JOIN sailing s ON s.id=f.sailing_id
+        WHERE f.occurred_at&gt;=#{start} AND f.occurred_at&lt;#{end} AND (#{route} IS NULL OR s.route_id=#{route})
+    </sql>
+
+    <sql id="occupancyFrom">
+        FROM v_sailing_inventory i
+        JOIN sailing s ON s.id=i.sailing_id
+        WHERE s.status IN ('ON_SALE','DEPARTED','COMPLETED') AND i.departure_at&gt;=#{start} AND i.departure_at&lt;#{end} AND (#{route} IS NULL OR i.route_id=#{route})
+    </sql>
+
+    <sql id="reportPeriodStart">
+        <choose>
+            <when test="period == 'WEEK'">DATE_SUB(DATE(f.occurred_at), INTERVAL WEEKDAY(f.occurred_at) DAY)</when>
+            <when test="period == 'MONTH'">DATE_FORMAT(f.occurred_at, '%Y-%m-01')</when>
+            <otherwise>DATE(f.occurred_at)</otherwise>
+        </choose>
+    </sql>
+
+    <select id="summarizeCashFlow" resultType="com.sky.ferry.mapper.FerryRow">
+        SELECT
+        <include refid="cashFields" />
+        <include refid="cashFrom" />
+    </select>
+
+    <select id="dailySales" resultType="com.sky.ferry.mapper.FerryRow">
+        SELECT DATE(f.occurred_at) AS day,
+        <include refid="cashFields" />
+        <include refid="cashFrom" />
+        GROUP BY day
+        ORDER BY day
+    </select>
+
+    <select id="incomeTrend" resultType="com.sky.ferry.mapper.FerryRow">
+        SELECT
+        <include refid="reportPeriodStart" />
+        AS period_start,
+        <include refid="cashFields" />
+        <include refid="cashFrom" />
+        GROUP BY period_start
+        ORDER BY period_start
+    </select>
+
+    <select id="salesByRoute" resultType="com.sky.ferry.mapper.FerryRow">
+        SELECT r.id AS route_id,r.name AS route_name,
+        <include refid="cashFields" />
+        FROM ferry_route r
+        LEFT JOIN sailing s ON s.route_id=r.id
+        LEFT JOIN v_ticket_cashflow f ON f.sailing_id=s.id AND f.occurred_at&gt;=#{start} AND f.occurred_at&lt;#{end}
+        WHERE (#{route} IS NULL OR r.id=#{route}) AND (r.deleted=0 OR f.ticket_id IS NOT NULL)
+        GROUP BY r.id,r.name
+        ORDER BY sold_count DESC,r.id
+    </select>
+
+    <select id="salesBySailing" resultType="com.sky.ferry.mapper.FerryRow">
+        WITH cash AS (
+            SELECT f.sailing_id,
+            <include refid="cashFields" />,
+            COUNT(CASE WHEN f.event_type='CHANGE' THEN 1 END) AS exchange_in_count
+            <include refid="cashFrom" />
+            GROUP BY f.sailing_id
+        ), exchanges_out AS (
+            SELECT t.sailing_id,COUNT(*) AS exchange_out_count
+            FROM ticket_change c
+            JOIN ticket t ON t.id=c.old_ticket_id
+            WHERE c.changed_at&gt;=#{start} AND c.changed_at&lt;#{end}
+            GROUP BY t.sailing_id
+        )
+        SELECT s.id AS sailing_id,s.sailing_no,s.departure_at,
+               COALESCE(cash.sold_count,0)+COALESCE(cash.exchange_in_count,0) AS sold_count,
+               COALESCE(cash.refund_count,0) AS refund_count,
+               COALESCE(cash.sale_amount,0) AS sale_amount,
+               COALESCE(cash.refund_amount,0) AS refund_amount,
+               COALESCE(cash.change_amount,0) AS change_amount,
+               COALESCE(cash.net_income,0) AS net_income,
+               COALESCE(cash.gross_income,0) AS gross_income,
+               COALESCE(cash.exchange_in_count,0) AS exchange_in_count,
+               COALESCE(exchanges_out.exchange_out_count,0) AS exchange_out_count
+        FROM sailing s
+        LEFT JOIN cash ON cash.sailing_id=s.id
+        LEFT JOIN exchanges_out ON exchanges_out.sailing_id=s.id
+        WHERE (#{route} IS NULL OR s.route_id=#{route})
+            AND ((s.departure_at&gt;=#{start} AND s.departure_at&lt;#{end})
+                OR cash.sailing_id IS NOT NULL OR exchanges_out.sailing_id IS NOT NULL)
+        ORDER BY s.departure_at,s.id
+    </select>
+
+    <select id="salesByVesselType" resultType="com.sky.ferry.mapper.FerryRow">
+        SELECT v.vessel_type,
+        <include refid="cashFields" />
+        FROM sailing s
+        JOIN vessel v ON v.id=s.vessel_id
+        LEFT JOIN v_ticket_cashflow f ON f.sailing_id=s.id AND f.occurred_at&gt;=#{start} AND f.occurred_at&lt;#{end}
+        WHERE (#{route} IS NULL OR s.route_id=#{route})
+            AND ((s.departure_at&gt;=#{start} AND s.departure_at&lt;#{end}) OR f.ticket_id IS NOT NULL)
+        GROUP BY v.vessel_type
+        ORDER BY net_income DESC,v.vessel_type
+    </select>
+
+    <select id="sailingOccupancy" resultType="com.sky.ferry.mapper.FerryRow">
+        SELECT i.*, i.occupancy_pct&lt;50 AS low_occupancy
+        <include refid="occupancyFrom" />
+        ORDER BY i.occupancy_pct,i.sailing_id
+    </select>
+
+    <select id="routeOccupancy" resultType="com.sky.ferry.mapper.FerryRow">
+        SELECT i.route_id,(SELECT name
+        FROM ferry_route
+        WHERE id=i.route_id) AS route_name,ROUND(AVG(i.occupancy_pct),2) AS occupancy_pct
+        <include refid="occupancyFrom" />
+        GROUP BY i.route_id
+        ORDER BY occupancy_pct DESC,i.route_id
+    </select>
+
+    <select id="timeOccupancy" resultType="com.sky.ferry.mapper.FerryRow">
+        SELECT CASE WHEN HOUR(i.departure_at)&lt;12 THEN 'MORNING' WHEN HOUR(i.departure_at)&lt;18 THEN 'AFTERNOON' ELSE 'EVENING' END AS time_band,COUNT(*) AS sailing_count,ROUND(AVG(i.occupancy_pct),2) AS occupancy_pct
+        <include refid="occupancyFrom" />
+        GROUP BY time_band
+        ORDER BY FIELD(time_band,'MORNING','AFTERNOON','EVENING')
+    </select>
+
+    <select id="refundReasons" resultType="com.sky.ferry.mapper.FerryRow">
+        SELECT r.reason,COUNT(*) AS refund_count,SUM(r.refund_amount) AS refund_amount
+        FROM ticket_refund r
+        JOIN ticket t ON t.id=r.ticket_id
+        JOIN sailing s ON s.id=t.sailing_id
+        WHERE r.refunded_at&gt;=#{start} AND r.refunded_at&lt;#{end} AND (#{route} IS NULL OR s.route_id=#{route})
+        GROUP BY r.reason
+        ORDER BY refund_count DESC,r.reason
+    </select>
+
+    <select id="refundRate" resultType="com.sky.ferry.mapper.FerryRow">
+        WITH RECURSIVE lineage(original_id,ticket_id) AS (
+            SELECT f.ticket_id,f.ticket_id
+            <include refid="cashFrom" />
+            AND f.event_type='SALE'
+            UNION ALL
+            SELECT lineage.original_id,c.new_ticket_id
+            FROM lineage
+            JOIN ticket_change c ON c.old_ticket_id=lineage.ticket_id
+            WHERE c.changed_at&lt;#{end}
+        ), cohort AS (
+            SELECT COUNT(DISTINCT lineage.original_id) AS cohort_sold,
+                   COUNT(DISTINCT CASE WHEN r.id IS NOT NULL THEN lineage.original_id END) AS cohort_refunded
+            FROM lineage
+            LEFT JOIN ticket_refund r ON r.ticket_id=lineage.ticket_id AND r.refunded_at&lt;#{end}
+        )
+        SELECT cohort_sold,cohort_refunded,
+               COALESCE(ROUND(100.0*cohort_refunded/NULLIF(cohort_sold,0),2),0.00) AS refund_rate_pct
+        FROM cohort
+    </select>
+
+    <select id="staffSales" resultType="com.sky.ferry.mapper.FerryRow">
+        SELECT u.id AS staff_id,u.real_name,
+        <include refid="cashFields" />
+        FROM ferry_user u
+        LEFT JOIN (
+            SELECT f.*
+            <include refid="cashFrom" />
+        ) f ON f.seller_id=u.id
+        WHERE u.role='CLERK' AND (u.deleted_at IS NULL OR f.ticket_id IS NOT NULL)
+        GROUP BY u.id,u.real_name
+        ORDER BY sale_amount DESC,u.id
+    </select>
+
+    <select id="personalSales" resultType="com.sky.ferry.mapper.FerryRow">
+        SELECT
+        <include refid="cashFields" />
+        FROM v_ticket_cashflow f
+        WHERE f.seller_id=#{user} AND f.occurred_at&gt;=#{start} AND f.occurred_at&lt;#{end}
+    </select>
+</mapper>

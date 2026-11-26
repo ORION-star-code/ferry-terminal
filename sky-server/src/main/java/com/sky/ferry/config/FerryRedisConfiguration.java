@@ -52,7 +52,7 @@ public class FerryRedisConfiguration {
                         }
                         return true;
                     }
-                }).addPathPatterns("/api/auth/login", "/api/auth/register");
+                }).addPathPatterns("/api/auth/login", "/api/auth/register", FerryWebConfiguration.TICKET_NOTICE_LOOKUP);
             }
         };
     }

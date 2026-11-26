@@ -1,0 +1,295 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.sky.ferry.mapper.FerryScheduleMapper">
+    <sql id="unfinishedColumn">
+        <choose>
+            <when test="route">route_id</when>
+            <otherwise>vessel_id</otherwise>
+        </choose>
+    </sql>
+
+    <sql id="publicFilter">
+        <if test="publicOnly">
+            AND s.deleted=0 AND s.status='ON_SALE' AND s.departure_at&gt;#{now}
+        </if>
+    </sql>
+
+    <sql id="sailingFields">
+        s.*, r.name AS route_name, r.origin_port, r.destination_port, v.name AS vessel_name,
+        i.total_seats, i.available_seats, i.held_seats, i.sold_seats, i.occupancy_pct
+    </sql>
+
+    <sql id="sailingWithInventory">
+        FROM sailing s
+        JOIN ferry_route r ON r.id = s.route_id
+        JOIN vessel v ON v.id = s.vessel_id
+        JOIN v_sailing_inventory i ON i.sailing_id = s.id
+    </sql>
+
+    <sql id="routeFilters">
+        FROM ferry_route
+        WHERE deleted = 0
+        AND (#{name} IS NULL OR LOCATE(#{name}, name) &gt; 0)
+        AND (#{origin} IS NULL OR LOCATE(#{origin}, origin_port) &gt; 0)
+        AND (#{destination} IS NULL OR LOCATE(#{destination}, destination_port) &gt; 0)
+    </sql>
+
+    <select id="countRoutes" resultType="long">
+        SELECT COUNT(*)
+        <include refid="routeFilters" />
+    </select>
+
+    <select id="pageRoutes" resultType="com.sky.ferry.mapper.FerryRow">
+        SELECT *
+        <include refid="routeFilters" />
+        ORDER BY id DESC LIMIT #{size} OFFSET #{offset}
+    </select>
+
+    <select id="findRoute" resultType="com.sky.ferry.mapper.FerryRow">
+        SELECT *
+        FROM ferry_route
+        WHERE id=#{id} AND deleted=0
+    </select>
+
+    <select id="listRouteSailings" resultType="com.sky.ferry.mapper.FerryRow">
+        SELECT <include refid="sailingFields" />
+        <include refid="sailingWithInventory" />
+        WHERE s.route_id = #{id} AND s.deleted=0
+        <include refid="publicFilter" />
+        ORDER BY s.departure_at,s.id
+    </select>
+
+    <insert id="insertRoute" useGeneratedKeys="true" keyProperty="key.id" keyColumn="id">
+        INSERT INTO ferry_route(name,origin_port,destination_port,duration_minutes,description) VALUES (#{name},#{origin},#{destination},#{duration},#{description})
+    </insert>
+
+    <update id="updateRoute">
+        UPDATE ferry_route SET name=#{name},origin_port=#{origin},destination_port=#{destination},duration_minutes=#{duration},description=#{description}
+        WHERE id=#{id}
+    </update>
+
+    <update id="deleteRoute">
+        UPDATE ferry_route SET deleted=1
+        WHERE id=#{id}
+    </update>
+
+    <sql id="VesselsFilter">
+        FROM vessel
+        WHERE deleted=0 AND (#{name} IS NULL OR LOCATE(#{name},name)&gt;0)
+    </sql>
+
+    <select id="countVessels" resultType="long">
+        SELECT COUNT(*)
+        <include refid="VesselsFilter" />
+    </select>
+
+    <select id="pageVessels" resultType="com.sky.ferry.mapper.FerryRow">
+        SELECT *
+        <include refid="VesselsFilter" />
+        ORDER BY id DESC LIMIT #{size} OFFSET #{offset}
+    </select>
+
+    <select id="findVessel" resultType="com.sky.ferry.mapper.FerryRow">
+        SELECT *
+        FROM vessel
+        WHERE id=#{id} AND deleted=0
+    </select>
+
+    <select id="listVesselSeats" resultType="com.sky.ferry.mapper.FerryRow">
+        SELECT id,seat_no
+        FROM vessel_seat
+        WHERE vessel_id=#{id} AND enabled=1
+        ORDER BY id
+    </select>
+
+    <insert id="insertVessel" useGeneratedKeys="true" keyProperty="key.id" keyColumn="id">
+        INSERT INTO vessel(name,vessel_type,capacity,description) VALUES (#{name},#{type},#{capacity},#{description})
+    </insert>
+
+    <update id="updateVessel">
+        UPDATE vessel SET name=#{name},vessel_type=#{type},capacity=#{capacity},description=#{description}
+        WHERE id=#{id}
+    </update>
+
+    <update id="disableVesselSeats">
+        UPDATE vessel_seat SET enabled=0
+        WHERE vessel_id=#{id}
+    </update>
+
+    <insert id="saveVesselSeat">
+        INSERT INTO vessel_seat(vessel_id,seat_no) VALUES (#{id},#{seat}) ON DUPLICATE KEY UPDATE enabled=1
+    </insert>
+
+    <update id="deleteVessel">
+        UPDATE vessel SET deleted=1
+        WHERE id=#{id}
+    </update>
+
+    <select id="countUnfinishedSailings" resultType="long">
+        SELECT COUNT(*)
+        FROM sailing WHERE
+        <include refid="unfinishedColumn" />
+        =#{id} AND deleted=0 AND status IN ('DRAFT','ON_SALE','DEPARTED')
+    </select>
+
+    <sql id="sailingFilters">
+        <include refid="sailingWithInventory" />
+        WHERE s.deleted=#{archived}
+        AND (#{route} IS NULL OR s.route_id = #{route})
+        AND (#{vessel} IS NULL OR s.vessel_id = #{vessel})
+        AND (#{origin} IS NULL OR r.origin_port = #{origin})
+        AND (#{destination} IS NULL OR r.destination_port = #{destination})
+        AND (#{day} IS NULL OR (s.departure_at &gt;= #{day} AND s.departure_at &lt; DATE_ADD(#{day}, INTERVAL 1 DAY)))
+        <include refid="publicFilter" />
+    </sql>
+
+    <select id="countSailings" resultType="long">
+        SELECT COUNT(*)
+        <include refid="sailingFilters" />
+    </select>
+
+    <select id="pageSailings" resultType="com.sky.ferry.mapper.FerryRow">
+        SELECT <include refid="sailingFields" />
+        <include refid="sailingFilters" />
+        ORDER BY s.departure_at,s.id LIMIT #{size} OFFSET #{offset}
+    </select>
+
+    <select id="findSailingDetails" resultType="com.sky.ferry.mapper.FerryRow">
+        SELECT <include refid="sailingFields" />
+        <include refid="sailingWithInventory" />
+        WHERE s.id=#{id}
+        <include refid="publicFilter" />
+    </select>
+
+    <select id="listSailingSeats" resultType="com.sky.ferry.mapper.FerryRow">
+        SELECT ss.id,vs.seat_no,CASE WHEN ss.status='HELD' AND ss.expires_at&lt;=#{now} THEN 'AVAILABLE' ELSE ss.status END AS status
+        FROM sailing_seat ss
+        JOIN vessel_seat vs ON vs.id=ss.vessel_seat_id
+        WHERE ss.sailing_id=#{id}
+        ORDER BY vs.id
+    </select>
+
+    <select id="findActiveSailing" resultType="com.sky.ferry.mapper.FerryRow">
+        SELECT *
+        FROM sailing
+        WHERE id=#{id} AND deleted=0
+    </select>
+
+    <delete id="deleteSailingSeats">
+        DELETE
+        FROM sailing_seat
+        WHERE sailing_id=#{id}
+    </delete>
+
+    <update id="updateSailing">
+        UPDATE sailing SET route_id=#{route},vessel_id=#{vessel},departure_at=#{departure},arrival_at=#{arrival},fare=#{fare}
+        WHERE id=#{id}
+    </update>
+
+    <update id="updateSailingFare">
+        UPDATE sailing SET fare=#{fare}
+        WHERE id=#{id}
+    </update>
+
+    <update id="publishSailing">
+        UPDATE sailing SET status='ON_SALE'
+        WHERE id=#{id}
+    </update>
+
+    <update id="archiveSailing">
+        UPDATE sailing SET deleted=1
+        WHERE id=#{id}
+    </update>
+
+    <select id="lockRoute" resultType="com.sky.ferry.mapper.FerryRow" useCache="false" flushCache="true">
+        SELECT *
+        FROM ferry_route
+        WHERE id=#{id} AND deleted=0 FOR UPDATE
+    </select>
+
+    <select id="lockVessel" resultType="com.sky.ferry.mapper.FerryRow" useCache="false" flushCache="true">
+        SELECT *
+        FROM vessel
+        WHERE id=#{id} AND deleted=0 FOR UPDATE
+    </select>
+
+    <select id="lockSailing" resultType="com.sky.ferry.mapper.FerryRow" useCache="false" flushCache="true">
+        SELECT *
+        FROM sailing
+        WHERE id=#{id} AND deleted=0 FOR UPDATE
+    </select>
+
+    <select id="lockExistingSailingOrder" resultType="java.lang.Long" useCache="false" flushCache="true">
+        SELECT id
+        FROM booking_order
+        WHERE sailing_id=#{id}
+        LIMIT 1 FOR UPDATE
+    </select>
+
+    <select id="lockActiveSailingOrder" resultType="java.lang.Long" useCache="false" flushCache="true">
+        SELECT id
+        FROM booking_order
+        WHERE sailing_id=#{id}
+            AND (status IN ('PAID','CHECKED_IN','COMPLETED','INCOMPLETE_TRAVEL')
+                OR (status='PENDING' AND payment_deadline&gt;#{now}))
+        LIMIT 1 FOR UPDATE
+    </select>
+
+    <select id="lockHeldSailingSeat" resultType="java.lang.Long" useCache="false" flushCache="true">
+        SELECT id
+        FROM sailing_seat
+        WHERE sailing_id=#{id} AND status='HELD' AND expires_at&gt;#{now}
+        LIMIT 1 FOR UPDATE
+    </select>
+
+    <select id="lockOverlappingSailing" resultType="java.lang.Long" useCache="false" flushCache="true">
+        SELECT id
+        FROM sailing
+        WHERE vessel_id=#{vessel} AND deleted=0 AND status&lt;&gt;'CANCELLED' AND (#{id} IS NULL OR id&lt;&gt;#{id}) AND departure_at&lt;#{arrival} AND arrival_at&gt;#{departure}
+        LIMIT 1 FOR UPDATE
+    </select>
+
+    <insert id="insertSailing" useGeneratedKeys="true" keyProperty="key.id" keyColumn="id">
+        INSERT INTO sailing(sailing_no,route_id,vessel_id,departure_at,arrival_at,fare) VALUES (#{number},#{route},#{vessel},#{departure},#{arrival},#{fare})
+    </insert>
+
+    <insert id="initializeSailingSeats">
+        INSERT INTO sailing_seat(sailing_id,vessel_id,vessel_seat_id) SELECT #{id},vessel_id,id
+        FROM vessel_seat
+        WHERE vessel_id=#{vessel} AND enabled=1
+        ORDER BY id
+    </insert>
+
+    <select id="findSailingId" resultType="java.lang.Long">
+        SELECT id
+        FROM sailing
+        WHERE id=#{id}
+    </select>
+
+    <update id="cancelSailing">
+        UPDATE sailing SET status='CANCELLED'
+        WHERE id=#{id}
+    </update>
+
+    <update id="completeSailing">
+        UPDATE sailing SET status='COMPLETED'
+        WHERE id=#{id}
+    </update>
+
+    <update id="departSailing">
+        UPDATE sailing SET status='DEPARTED'
+        WHERE id=#{id}
+    </update>
+
+    <select id="findDueSailingIds" resultType="long">
+        SELECT s.id
+        FROM sailing s
+        WHERE s.deleted=0 AND ((s.status IN ('DRAFT','ON_SALE') AND s.departure_at&lt;=#{now}) OR (s.status='DEPARTED' AND s.arrival_at&lt;=#{now}) OR (s.status='ON_SALE' AND (EXISTS (SELECT 1
+        FROM sailing_seat ss
+        WHERE ss.sailing_id=s.id AND ss.status='HELD' AND ss.expires_at&lt;=#{now}) OR EXISTS (SELECT 1
+        FROM booking_order o
+        WHERE o.sailing_id=s.id AND o.status='PENDING' AND o.payment_deadline&lt;=#{now}))))
+        ORDER BY s.departure_at,s.id
+        LIMIT 100
+    </select>
+</mapper>

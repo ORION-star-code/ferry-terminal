@@ -11,3 +11,4 @@ mybatis:
   type-aliases-package: com.sky.entity
   configuration:
     map-underscore-to-camel-case: true
+    call-setters-on-nulls: true

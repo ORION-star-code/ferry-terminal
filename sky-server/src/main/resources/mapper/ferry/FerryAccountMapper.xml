@@ -94,6 +94,12 @@
           AND u.enabled = 1 AND u.deleted_at IS NULL
     </select>
 
+    <select id="countEligiblePassenger" resultType="long">
+        SELECT COUNT(*)
+        FROM ferry_user
+        WHERE id = #{id} AND role = 'PASSENGER' AND enabled = 1 AND deleted_at IS NULL
+    </select>
+
     <delete id="deleteSession">
         DELETE FROM ferry_session WHERE token_hash = #{tokenHash}
     </delete>

@@ -1,0 +1,118 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.sky.ferry.mapper.FerryCheckInMapper">
+    <sql id="ticketFields">
+        SELECT t.id,t.ticket_no,t.status,t.sailing_id,t.passenger_name,t.fare,t.ticket_no AS qr_payload,o.order_no,o.status AS order_status,s.status AS sailing_status,s.sailing_no,s.departure_at,s.arrival_at,vs.seat_no,r.origin_port,r.destination_port
+    </sql>
+
+    <sql id="ticketFrom">
+        FROM ticket t
+        JOIN booking_order o ON o.id=t.order_id
+        JOIN sailing s ON s.id=t.sailing_id
+        JOIN ferry_route r ON r.id=s.route_id
+        JOIN sailing_seat ss ON ss.id=t.sailing_seat_id
+        JOIN vessel_seat vs ON vs.id=ss.vessel_seat_id
+    </sql>
+
+    <sql id="travelStatus">
+        CASE WHEN t.status='PAID' AND s.departure_at&lt;=#{now} THEN 'EXPIRED' WHEN t.status='PAID' THEN 'WAITING_CHECK_IN' WHEN t.status='COMPLETED' THEN 'CHECKED_IN' ELSE t.status END
+    </sql>
+
+    <sql id="printableScope">
+        <choose>
+            <when test="role == 'ADMIN'">1=1</when>
+            <when test="role == 'CLERK'">o.seller_id=#{user}</when>
+            <otherwise>o.buyer_id=#{user}</otherwise>
+        </choose>
+    </sql>
+
+    <select id="lookupTickets" resultType="com.sky.ferry.mapper.FerryRow">
+        <include refid="ticketFields" />
+        <include refid="ticketFrom" />
+        WHERE t.ticket_no=#{number} OR o.order_no=#{number}
+        ORDER BY t.id
+    </select>
+
+    <select id="findCheckInTicket" resultType="com.sky.ferry.mapper.FerryRow">
+        <include refid="ticketFields" />
+        <include refid="ticketFrom" />
+        WHERE t.ticket_no=#{number}
+    </select>
+
+    <update id="markTicketCheckedIn">
+        UPDATE ticket SET status='CHECKED_IN'
+        WHERE id=#{id} AND status='PAID'
+    </update>
+
+    <insert id="insertCheckIn">
+        INSERT INTO ticket_checkin(ticket_id,inspector_id,checked_at) VALUES(#{id},#{operator},#{now})
+    </insert>
+
+    <sql id="CheckInRecordsFilter">
+        FROM ticket_checkin c
+        JOIN ticket t ON t.id=c.ticket_id
+        JOIN ferry_user u ON u.id=c.inspector_id
+        JOIN sailing_seat ss ON ss.id=t.sailing_seat_id
+        JOIN vessel_seat vs ON vs.id=ss.vessel_seat_id
+        WHERE t.sailing_id=#{id}
+    </sql>
+
+    <select id="countCheckInRecords" resultType="long">
+        SELECT COUNT(*)
+        <include refid="CheckInRecordsFilter" />
+    </select>
+
+    <select id="pageCheckInRecords" resultType="com.sky.ferry.mapper.FerryRow">
+        SELECT c.id,c.checked_at,c.inspector_id,u.real_name AS inspector_name,t.passenger_name,t.ticket_no,vs.seat_no
+        <include refid="CheckInRecordsFilter" />
+        ORDER BY c.checked_at DESC,c.id DESC LIMIT #{size} OFFSET #{offset}
+    </select>
+
+    <select id="findCheckInStatistics" resultType="com.sky.ferry.mapper.FerryRow">
+        SELECT COUNT(CASE WHEN valid_ticket THEN 1 END) AS sold_count,
+               COUNT(CASE WHEN valid_ticket AND checked THEN 1 END) AS checked_count,
+               COUNT(CASE WHEN valid_ticket AND NOT checked THEN 1 END) AS unchecked_count,
+               COUNT(CASE WHEN checked THEN 1 END) AS historical_checked_count,
+               COUNT(CASE WHEN valid_ticket THEN 1 END) AS valid_ticket_count
+        FROM (
+            SELECT t.status IN ('PAID','CHECKED_IN','COMPLETED') AS valid_ticket,
+                   c.id IS NOT NULL AS checked
+            FROM ticket t
+            LEFT JOIN ticket_checkin c ON c.ticket_id=t.id
+            WHERE t.sailing_id=#{id}
+        ) tickets
+    </select>
+
+    <sql id="PersonalTicketsFilter">
+        <include refid="ticketFrom" />
+        LEFT JOIN ticket_checkin c ON c.ticket_id=t.id
+        WHERE o.buyer_id=#{user} AND o.paid_at IS NOT NULL AND (#{status} IS NULL OR
+        <include refid="travelStatus" />
+        =#{status})
+    </sql>
+
+    <select id="countPersonalTickets" resultType="long">
+        SELECT COUNT(*)
+        <include refid="PersonalTicketsFilter" />
+    </select>
+
+    <select id="pagePersonalTickets" resultType="com.sky.ferry.mapper.FerryRow">
+        <include refid="ticketFields" />
+        ,
+        <include refid="travelStatus" />
+        AS travel_status,c.checked_at
+        <include refid="PersonalTicketsFilter" />
+        ORDER BY s.departure_at DESC,t.id DESC LIMIT #{size} OFFSET #{offset}
+    </select>
+
+    <select id="findPrintableTicket" resultType="com.sky.ferry.mapper.FerryRow">
+        <include refid="ticketFields" />
+        ,
+        <include refid="travelStatus" />
+        AS travel_status,c.checked_at
+        <include refid="ticketFrom" />
+        LEFT JOIN ticket_checkin c ON c.ticket_id=t.id WHERE
+        <include refid="printableScope" />
+        AND t.ticket_no=#{number} AND o.paid_at IS NOT NULL
+    </select>
+</mapper>
